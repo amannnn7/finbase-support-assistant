@@ -74,7 +74,7 @@ Hybrid search did not beat vector-only on this set. Every mode reaching 1.00 als
 
 ## Deployment
 
-Live URL: add link here
+Live URL: https://finbase-support-assistant-uk91.onrender.com
 
 The index and embedding model are built into the Docker image, so restarts do not lose them.
 
