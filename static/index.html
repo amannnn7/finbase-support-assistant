@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinBase Assistant</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; height: 100dvh; display: grid; place-items: center;
+    font-family: system-ui, sans-serif; background: #dfeae6; color: #16241f;
+  }
+  .app {
+    width: min(760px, 100%); height: min(820px, 100%); display: flex; flex-direction: column;
+    background: #f7faf9; border-radius: 18px; overflow: hidden; box-shadow: 0 20px 50px #0b3d3033;
+  }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: #0f5c4a; color: #fff; }
+  header strong { display: block; }
+  header small { opacity: .8; }
+  header button { margin-left: auto; background: #ffffff22; color: #fff; border: 0; }
+  .avatar {
+    flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    background: #c9f27b; color: #0f5c4a; font-weight: 700;
+  }
+  #chat { flex: 1; overflow-y: auto; padding: 18px; }
+  .row { display: flex; gap: 10px; margin-bottom: 14px; animation: rise .25s ease; }
+  .row.user { justify-content: flex-end; }
+  .bubble {
+    max-width: 80%; padding: 11px 15px; line-height: 1.5; background: #fff;
+    border-radius: 4px 16px 16px 16px; box-shadow: 0 1px 4px #0001; overflow-wrap: anywhere;
+  }
+  .user .bubble { background: #0f5c4a; color: #fff; border-radius: 16px 4px 16px 16px; }
+  .text { white-space: pre-wrap; }
+  .missing { border-left: 4px solid #d89a12; }
+  details { margin-top: 10px; font-size: 12px; color: #5b6f68; }
+  summary { cursor: pointer; }
+  details p { margin: 6px 0 0; }
+  .typing span {
+    display: inline-block; width: 7px; height: 7px; margin: 0 2px; border-radius: 50%;
+    background: #7d958d; animation: blink 1s infinite;
+  }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  #chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 18px 10px; }
+  button { font: inherit; cursor: pointer; border-radius: 20px; padding: 8px 14px; }
+  button:disabled { opacity: .5; }
+  #chips button { flex: none; background: #fff; border: 1px solid #bcd3cb; font-size: 13px; }
+  form { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid #e0ebe7; }
+  input { flex: 1; min-width: 0; font: inherit; padding: 11px 16px; border: 1px solid #bcd3cb; border-radius: 24px; }
+  #send { background: #0f5c4a; color: #fff; border: 0; padding: 0 22px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes blink { 50% { opacity: .2; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="avatar">F</div>
+    <div><strong>FinBase Assistant</strong><small>Deposits, UPI, cards, savings, loans and KYC</small></div>
+    <button onclick="location.reload()">New chat</button>
+  </header>
+  <main id="chat"></main>
+  <div id="chips"></div>
+  <form id="form">
+    <input id="question" placeholder="Ask about your account, card or loan" maxlength="500" required autocomplete="off">
+    <button id="send">Send</button>
+  </form>
+</div>
+<script>
+const chat = document.getElementById("chat");
+const input = document.getElementById("question");
+const send = document.getElementById("send");
+let history = [];
+
+function make(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function addMessage(text, who) {
+  const row = make("div", "row " + who);
+  const bubble = make("div", "bubble");
+  bubble.append(make("div", "text", text));
+  if (who === "bot") row.append(make("div", "avatar", "F"));
+  row.append(bubble);
+  chat.append(row);
+  chat.scrollTop = chat.scrollHeight;
+  return bubble;
+}
+
+function addSources(bubble, sources) {
+  if (!sources.length) return;
+  const lines = new Set(sources.map(s => `${s.category} · ${s.section} · page ${s.page} (${s.document})`));
+  const box = make("details");
+  box.append(make("summary", "", `View sources (${lines.size})`));
+  lines.forEach(line => box.append(make("p", "", line)));
+  bubble.append(box);
+}
+
+async function ask(question) {
+  if (!question || send.disabled) return;
+  send.disabled = true;
+  input.value = "";
+  addMessage(question, "user");
+
+  const bubble = addMessage("", "bot");
+  const text = bubble.firstChild;
+  text.className = "typing";
+  text.append(make("span"), make("span"), make("span"));
+
+  let answer;
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, history: history.slice(-6) })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Please check your question.");
+
+    answer = data.answer;
+    if (!data.grounded) bubble.classList.add("missing");
+    addSources(bubble, data.sources);
+    history.push({ role: "user", content: question },
+                 { role: "assistant", content: answer.slice(0, 2000) });
+  } catch (err) {
+    answer = err.message;
+  }
+
+  text.className = "text";
+  text.textContent = answer;
+  chat.scrollTop = chat.scrollHeight;
+  send.disabled = false;
+  input.focus();
+}
+
+["Minimum FD deposit?", "UPI daily limit?", "Neo card cashback?", "Loan foreclosure charges?", "Documents for KYC?"]
+  .forEach(q => {
+    const chip = make("button", "", q);
+    chip.onclick = () => ask(q);
+    document.getElementById("chips").append(chip);
+  });
+
+addMessage("Hi! I can answer questions about FinBase products and policies. What would you like to know?", "bot");
+
+document.getElementById("form").onsubmit = e => {
+  e.preventDefault();
+  ask(input.value.trim());
+};
+</script>
+</body>
+</html>
