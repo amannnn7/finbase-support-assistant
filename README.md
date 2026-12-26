@@ -27,7 +27,8 @@ Open http://localhost:8000. API docs are at `/docs`.
 | Variable | Purpose |
 |---|---|
 | `GEMINI_API_KEY` | required |
-| `GEMINI_MODEL` | optional model override |
+| `GEMINI_MODEL` | main model |
+| `GEMINI_FALLBACK_MODEL` | used when the main model is busy, rate limited or times out |
 
 ## API
 
@@ -49,18 +50,42 @@ python eval/evaluate.py --answers   # answer, citation and abstention checks
 pytest
 ```
 
-The answer check looks for key values in the reply. Groundedness still needs a manual read.
+The answer check looks for key values in the reply (and abstention for unsupported questions). It does not measure groundedness, so answers were also read by hand.
 
 ### Results
 
-Add your measured results here.
+Retrieval on 23 answerable questions:
+
+| Mode | hit@5 | MRR |
+|---|---|---|
+| Vector | 1.00 | 0.98 |
+| BM25 | 1.00 | 0.91 |
+| Hybrid | 1.00 | 0.98 |
+
+Answers: 27/27 passed, including 4 unsupported questions that were correctly refused. Most or all of these answers came from the fallback model, `gemini-3.5-flash-lite`, because `gemini-3.8-flash` kept returning 429, 503 or 504.
+
+Hybrid search did not beat vector-only on this set. Every mode reaching 1.00 also suggests the questions are too easy to separate them. Retrieval is measured with 5 chunks, while the app sends 8 to the model.
+
+### Conflicts found in the data
+
+- Metal card forex markup: Section 1.3 says 1.00%, the Section 21 fee schedule says 1.00% + GST.
+- Luxe fee waiver: the policy says preceding membership year, an FAQ says previous calendar year. The assistant mentions both.
+- Some FAQs quote the wrong section number, so citations come from the real section headings.
 
 ## Deployment
 
-Use any Docker host. The index is built into the image, so restarts do not lose it.
+Live URL: add link here
+
+The index and embedding model are built into the Docker image, so restarts do not lose them.
+
+```bash
+docker build -t finbase .
+docker run --env-file .env -p 7860:7860 finbase
+```
 
 ## Limitations
 
 - History lives in the browser only.
 - The parser relies on the `Section N:` heading style of these files.
-- The evaluation set is small.
+- The evaluation set is small and written close to the document wording.
+- Free model quotas can cause slow or failed replies.
